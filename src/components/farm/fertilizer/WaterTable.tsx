@@ -155,7 +155,8 @@ export function WaterTable({
 
       <div className="overflow-x-auto">
         <Table style={{ minWidth: '1500px' }}>
-          <TableHeader className="bg-gradient-to-r from-emerald-500 to-green-600 text-white">
+          {/* 2026-10-28：表头改为全站统一的蓝色底色（from-blue-500 to-blue-600） */}
+          <TableHeader className="bg-gradient-to-r from-blue-500 to-blue-600 text-white">
             <TableRow className="hover:bg-transparent">
               {showCb && (
                 <TableHead className="py-3 w-12 text-center">
@@ -181,7 +182,7 @@ export function WaterTable({
               <TableHead className="py-3 whitespace-nowrap text-center" title="浇水类型（业务类型）">记录类型</TableHead>
               {/* 2026-07-25 P1：与详情/编辑对齐 — 主表新增「备注」列（record 顶层 description，区别于 pool 行 remark） */}
               <TableHead className="py-3 whitespace-nowrap text-center">备注</TableHead>
-              {!showCb && <TableHead className="py-3 whitespace-nowrap text-center sticky right-0 bg-green-600 z-10">操作</TableHead>}
+              {!showCb && <TableHead className="py-3 whitespace-nowrap text-center sticky right-0 bg-blue-600 z-10">操作</TableHead>}
             </TableRow>
           </TableHeader>
           <TableBody className="divide-y divide-gray-200">

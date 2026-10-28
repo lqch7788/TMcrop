@@ -94,7 +94,8 @@ export function FertilizerTable({ data, isLoading, operationMode, selectedIds, o
 
       <div className="overflow-x-auto">
         <Table style={{ minWidth: '1650px' }}>
-          <TableHeader className="bg-gradient-to-r from-emerald-500 to-green-600 text-white">
+          {/* 2026-10-28：表头改为全站统一的蓝色底色（from-blue-500 to-blue-600） */}
+          <TableHeader className="bg-gradient-to-r from-blue-500 to-blue-600 text-white">
             <TableRow className="hover:bg-transparent">
               {showCb && <TableHead className="py-3 w-12"><Input type="checkbox" checked={data.length>0&&selectedIds.length===data.length} onChange={(e)=>onSelectionChange(e.target.checked?data.map(d=>d.id):[])} className="w-4 h-4"/></TableHead>}
               <TableHead className="py-3 w-10"></TableHead>
@@ -113,7 +114,7 @@ export function FertilizerTable({ data, isLoading, operationMode, selectedIds, o
               <TableHead className="py-3 whitespace-nowrap">备注</TableHead>
               <TableHead className="py-3 whitespace-nowrap">操作员</TableHead>
               <TableHead className="py-3 whitespace-nowrap">数据来源</TableHead>
-              {!showCb && <TableHead className="py-3 whitespace-nowrap sticky right-0 bg-green-600 z-10">操作</TableHead>}
+              {!showCb && <TableHead className="py-3 whitespace-nowrap sticky right-0 bg-blue-600 z-10">操作</TableHead>}
             </TableRow>
           </TableHeader>
           <TableBody className="divide-y divide-gray-200">
