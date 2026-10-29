@@ -14,6 +14,25 @@ import { todayLocal } from '@/lib/dateUtils';
 import html2canvas from 'html2canvas';
 import { jsPDF } from 'jspdf';
 
+/**
+ * 日期字符串 (YYYY-MM-DD) → Date
+ * 2026-10-29：本文件补日期范围控件时新增，与 Filters.tsx / SummaryDateFilter.tsx 的同名实现一致。
+ */
+function toDate(dateStr?: string): Date | undefined {
+  if (!dateStr) return undefined;
+  const parts = dateStr.split('-');
+  if (parts.length !== 3) return undefined;
+  return new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
+}
+
+/** Date → 日期字符串 (YYYY-MM-DD)，用本地时区避免 toISOString 的 UTC 偏移 */
+function toDateStr(date: Date): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
 const CHART_MODES = [
   { key: 'bar', label: '柱状图', icon: <BarChart3 className="w-4 h-4" /> },
   { key: 'line', label: '曲线图', icon: <LineChart className="w-4 h-4" /> },
@@ -267,6 +286,24 @@ export default function ComparisonPanel() {
                 <SelectItem value="year">年</SelectItem>
               </SelectContent>
             </Select>
+          </div>
+          {/*
+            2026-10-29 补齐：本组件自创建起就 import 了 DateRangePicker 却从未渲染，
+            导致 dateRange state 只能被 reset 写成 {}，handleQuery 传给后端的
+            startDate/endDate 恒为 undefined —— 用户拿不到「只看今年 / 只看某季度」的对比。
+            这里补上日期范围控件，与全站定式一致（SeedSourceFilter.tsx L159-170 同款用法）。
+          */}
+          <div className="w-[240px]">
+            <Label className="text-xs text-gray-500">日期范围</Label>
+            <DateRangePicker
+              startDate={dateRange.start ? toDate(dateRange.start) : undefined}
+              endDate={dateRange.end ? toDate(dateRange.end) : undefined}
+              onChange={(start, end) => setDateRange({
+                start: start ? toDateStr(start) : undefined,
+                end: end ? toDateStr(end) : undefined,
+              })}
+              className="w-full"
+            />
           </div>
           <div className="flex items-center gap-2">
             {CHART_MODES.map(m => (
