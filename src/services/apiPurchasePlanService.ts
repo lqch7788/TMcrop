@@ -8,6 +8,7 @@
 import { enhancedApiClient } from '../lib/apiClient';
 // M-3: 改用 src/types/purchase 的 PurchasePlan（含 executionStatus 字段）
 import type { PurchasePlan, PurchasePlanItem, PurchaseExecutionStatus } from '../types/purchase';
+import { PURCHASE_PRIORITY_TEXT } from '../types/purchase';
 import { logger } from '../lib/logger';
 import { z } from 'zod';
 
@@ -84,6 +85,17 @@ function parseExecutionStatus(raw: unknown): PurchaseExecutionStatus {
 }
 
 /**
+ * 2026-10-30：优先级归一化
+ * 库中存在 priority='medium' 的历史行（种源外购自动建单写入），该值不在
+ * urgent/high/normal/low 白名单内，会导致列表显示英文 "medium"。
+ * medium 与 normal 语义相同（同为"中"），统一归一到 normal。
+ */
+function normalizePriority(raw: string | undefined): PurchasePlan['priority'] {
+  const value = raw || 'normal';
+  return (value === 'medium' ? 'normal' : value) as PurchasePlan['priority'];
+}
+
+/**
  * M-12: 单条转换（明确契约：只接受单条）
  */
 function transformSingle(item: BackendPurchasePlan): PurchasePlan {
@@ -98,8 +110,8 @@ function transformSingle(item: BackendPurchasePlan): PurchasePlan {
     applicantDepartment: item.applicantDepartment || '',
     applyDate: item.applyDate ? item.applyDate.split('T')[0] : '',
     requiredDate: item.requiredDate ? item.requiredDate.split('T')[0] : '',
-    priority: (item.priority || 'normal') as PurchasePlan['priority'],
-    priorityText: item.priorityText || '中',
+    priority: normalizePriority(item.priority),
+    priorityText: PURCHASE_PRIORITY_TEXT[normalizePriority(item.priority)] || item.priorityText || '中',
     status: (item.status || 'draft') as PurchasePlan['status'],
     statusText: item.statusText || '草稿',
     // M-3: 强类型，不再用 as any；走 zod 校验白名单值

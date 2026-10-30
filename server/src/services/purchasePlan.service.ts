@@ -129,6 +129,10 @@ const PRIORITY_TEXT: Record<string, string> = {
   high: '高',
   normal: '中',
   low: '低',
+  // 2026-10-30：库中存在 priority='medium' 的历史行（种源外购自动建单写入），
+  //   该值不在 urgent/high/normal/low 白名单内，此前查不到映射会原样返回英文 "medium"。
+  //   medium 与 normal 语义相同（同为"中"），补进映射表后列表不再漏英文。
+  medium: '中',
 };
 
 const PURCHASE_TYPE_TEXT: Record<string, string> = {
