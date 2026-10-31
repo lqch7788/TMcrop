@@ -6,8 +6,9 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { Eye, X } from 'lucide-react';
 import { CropBatch } from '@/types';
-import { batchStatusColors, batchStatusLabels, SEED_BREEDING_MODES, SEEDLING_MODES, PLANTING_MODES } from '../constants';
-import { ProductionPlanApproval, ApprovalRecord } from '@/services/productionPlanService';
+import { batchStatusColors, batchStatusLabels, ALL_MODE_LABELS } from '../constants';
+// 2026-10-31：审批类型迁移到 types/approval（旧 services/productionPlanService 已删除）
+import { ProductionPlanApproval, ApprovalRecord } from '@/types/approval';
 import { useApprovalStore } from '@/stores';
 import { DetailModal, type DetailField } from '@/components/ui/DetailModal';
 import { Button } from '@/components/ui';
@@ -90,12 +91,10 @@ export function BatchDetailModal({ batch, onClose, onViewWorkOrders }: BatchDeta
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
   };
 
-  // 种植模式中文映射（合并所有模式列表）
-  const allModes = [...SEED_BREEDING_MODES, ...SEEDLING_MODES, ...PLANTING_MODES];
-  const modeMap = Object.fromEntries(allModes.map(m => [m.value, m.label]));
+  // 种植模式中文映射（2026-10-31 重构：复用 constants.ALL_MODE_LABELS，此前各弹窗各自重复构建）
   const plantingModeLabel = (batch.plantingMode || '')
     .split(',')
-    .map(v => modeMap[v.trim()] || v.trim())
+    .map(v => ALL_MODE_LABELS[v.trim()] || v.trim())
     .join('、');
 
   // 单位中文映射

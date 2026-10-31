@@ -57,8 +57,9 @@ export function DeleteConfirmModal({
       />
       {/* 弹窗本体 - 居中显示 (与 Modal 组件一致) */}
       <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 bg-white rounded-xl w-96 shadow-xl flex flex-col max-h-[90vh]">
-        {/* 标题区 - 绿色渐变背景，与 Modal/新增弹窗风格一致 */}
-        <div className="flex items-center justify-between px-6 py-3 bg-gradient-to-r from-emerald-500 via-emerald-600 to-emerald-500 flex-shrink-0 rounded-t-xl">
+        {/* 标题区 —— 2026-10-31 P1 修复：删除警告改用红色渐变表头
+            （此前用绿色表头，危险操作配"通过色"语义错位） */}
+        <div className="flex items-center justify-between px-6 py-3 bg-gradient-to-r from-red-500 via-red-600 to-red-500 flex-shrink-0 rounded-t-xl">
           <div className="flex items-center gap-2 text-white">
             <AlertTriangle className="w-5 h-5" />
             <h3 className="text-lg font-semibold text-white">{title}</h3>
@@ -68,7 +69,7 @@ export function DeleteConfirmModal({
               variant="ghost"
               size="icon"
               onClick={onClose}
-              className="text-white hover:bg-emerald-500"
+              className="text-white hover:bg-red-500"
               aria-label="关闭"
             >
               <X className="w-5 h-5" />

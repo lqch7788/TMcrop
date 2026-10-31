@@ -196,40 +196,132 @@ function updatePurchasePlan(db: any, id: string, status: string, approvalCode: s
 }
 
 /**
+ * 应用审批单 businessLink 中携带的编辑字段到生产计划
+ * （仅"编辑审批 / 完成归档审批"通过时调用；新建审批的字段在 POST 时已落库）
+ * 2026-10-31 全量审核修复（P0）：编辑值不再在提交审批时提前落库，
+ * 而是随审批单提交、审批通过后由这里统一应用；驳回则不应用（审批真正生效）
+ */
+function applyProductionPlanFields(db: any, id: string, extra?: Record<string, unknown>): void {
+  const fieldMap: Record<string, string> = {
+    cropName: 'crop_name',
+    cropCode: 'crop_code',
+    variety: 'crop_variety',
+    greenhouseName: 'greenhouse_name',
+    greenhouseId: 'greenhouse_id',
+    plantingArea: 'planting_area',
+    plantingAreaUnit: 'planting_area_unit',
+    plantingMode: 'planting_mode',
+    startDate: 'planting_date',
+    expectedHarvestDate: 'expected_harvest_date',
+    responsiblePerson: 'responsible_person',
+    targetYield: 'planned_quantity',
+    targetQuantity: 'planned_quantity',
+    targetInputCount: 'target_input_count',
+    targetOutputCount: 'target_output_count',
+    remarks: 'remarks',
+    planDetail: 'plan_detail',
+    planDetailFileName: 'plan_detail_file_name',
+    executionStatus: 'execution_status',
+    unit: 'unit',
+  };
+  const sets: string[] = [];
+  const values: (string | number)[] = [];
+  for (const [key, col] of Object.entries(fieldMap)) {
+    const v = extra?.[key];
+    if (v === undefined || v === null) continue;
+    sets.push(`${col} = ?`);
+    values.push(typeof v === 'string' || typeof v === 'number' ? v : String(v));
+  }
+  if (sets.length === 0) return;
+  db.run(`UPDATE production_plans SET ${sets.join(', ')} WHERE id = ?`, [...values, id]);
+}
+
+/**
  * 更新生产计划状态
  * @param db - 数据库实例
  * @param id - 生产计划ID
- * @param status - 审批状态 (approved/rejected/cancelled)
+ * @param status - 审批状态 (approved/rejected/cancelled/partially_approved/reject)
  * @param approvalCode - 审批编码
- * @param extra - 额外参数，包含 approvalAction 用于区分编辑审批和作废审批
+ * @param extra - businessLink，包含 approvalAction（void/complete/edit）与 previousStatus
+ *
+ * 状态机（2026-10-31 全量审核修复，原实现缺陷见下）：
+ * - approved + void     → cancelled（作废审批通过）
+ * - approved + complete → completed（完成归档审批通过；原实现误置为 published，归档流程断裂）
+ * - approved + edit     → published + 应用编辑字段（原实现不应用字段，审批形同虚设）
+ * - approved（新建）     → published
+ * - rejected            → 回退 previousStatus（原实现一律 cancelled，拒绝=作废语义错乱）
+ * - cancelled           → 回退 previousStatus（撤销审批恢复原状态）
  */
 function updateProductionPlan(db: any, id: string, status: string, approvalCode: string, extra?: Record<string, unknown>): boolean {
   try {
     const now = new Date().toISOString();
-    // 映射审批状态到生产计划状态
-    // approved -> published (已发布) - 编辑/新增审批通过
-    // approved with approvalAction='void' -> cancelled (已作废) - 作废审批通过
-    // rejected -> cancelled (已作废)
-    // cancelled -> cancelled (已作废)
-    let planStatus = status;
+    const approvalAction = (extra?.approvalAction as string) || '';
+    const previousStatus = (extra?.previousStatus as string) || '';
+
     if (status === 'approved') {
-      // 检查是否是作废审批
-      if (extra?.approvalAction === 'void') {
-        planStatus = 'cancelled';
+      if (approvalAction === 'void') {
+        db.run(`
+          UPDATE production_plans SET
+            status = 'cancelled',
+            batch_status = 'cancelled',
+            update_time = ?
+          WHERE id = ?
+        `, [now, id]);
+      } else if (approvalAction === 'complete') {
+        // 完成归档：先应用编辑字段，再置为 completed（执行状态同步收口）
+        applyProductionPlanFields(db, id, extra);
+        db.run(`
+          UPDATE production_plans SET
+            status = 'completed',
+            batch_status = 'completed',
+            execution_status = 'completed',
+            update_time = ?
+          WHERE id = ?
+        `, [now, id]);
       } else {
-        planStatus = 'published';
+        if (approvalAction === 'edit') {
+          applyProductionPlanFields(db, id, extra);
+        }
+        db.run(`
+          UPDATE production_plans SET
+            status = 'published',
+            batch_status = 'published',
+            publish_date = COALESCE(NULLIF(publish_date, ''), ?),
+            update_time = ?
+          WHERE id = ?
+        `, [now, now, id]);
       }
-    } else if (status === 'rejected' || status === 'cancelled') {
-      planStatus = 'cancelled';
+    } else if (status === 'rejected' || status === 'reject') {
+      // 驳回：编辑/作废/归档审批被驳回时业务单恢复原状态；新建审批被驳回 → rejected
+      const restore = previousStatus || 'rejected';
+      db.run(`
+        UPDATE production_plans SET
+          status = ?,
+          batch_status = ?,
+          update_time = ?
+        WHERE id = ?
+      `, [restore, restore, now, id]);
+    } else if (status === 'cancelled') {
+      // 审批单撤销：恢复提交前状态
+      const restore = previousStatus || 'draft';
+      db.run(`
+        UPDATE production_plans SET
+          status = ?,
+          batch_status = ?,
+          update_time = ?
+        WHERE id = ?
+      `, [restore, restore, now, id]);
+    } else {
+      // partially_approved 等：按通过处理（沿用历史语义）
+      db.run(`
+        UPDATE production_plans SET
+          status = 'published',
+          batch_status = 'published',
+          publish_date = COALESCE(NULLIF(publish_date, ''), ?),
+          update_time = ?
+        WHERE id = ?
+      `, [now, now, id]);
     }
-    db.run(`
-      UPDATE production_plans SET
-        status = ?,
-        batch_status = ?,
-        publish_date = COALESCE(NULLIF(publish_date, ''), ?),
-        update_time = ?
-      WHERE id = ?
-    `, [planStatus, planStatus, now, now, id]);
     // 2026-10-10：fail-loud——0 行匹配不再假装成功（幽灵成功治理，同 updatePurchasePlan）
     return db.getRowsModified() > 0;
   } catch (e) {
@@ -1025,10 +1117,8 @@ export function updateBusinessTable(
 
     // ========== 生产审批（5种）==========
     case 'production':
-      // 审批动作 -> 生产计划状态映射
-      // approved -> published (已发布)
-      // rejected -> cancelled (已作废)
-      // cancelled -> cancelled (已作废)
+      // 审批动作 → 生产计划状态映射见 updateProductionPlan 状态机：
+      // 通过(新建/编辑)→published、归档通过→completed、作废通过→cancelled、驳回→回退 previousStatus
       if (updateProductionPlan(db, requestId, action, approvalCode, extra)) {
         return { success: true, message: '生产计划状态已更新' };
       }

@@ -23,7 +23,9 @@ export const getInitialFormData = (): ProductionFormData => {
     startDate: '',
     expectedHarvestDate: '',
     targetYield: '',
-    unit: 'kg',
+    // 2026-10-31：默认单位改为字典中真实存在的「千克」（此前 'kg' 不在 unit 字典里，
+    // 下拉框回显不出该值，显示与提交值不一致）
+    unit: '千克',
     plantingMode: [],
     responsiblePerson: '',
     publisher: initialUsername,

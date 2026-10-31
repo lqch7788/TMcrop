@@ -143,7 +143,6 @@ export interface UseProductionPageReturn {
   handleSaveDraft: () => Promise<void>;
   handleSubmitForApproval: () => Promise<void>;
   handleSingleEdit: (batch: CropBatch) => void;
-  handleSingleDelete: (batch: CropBatch) => Promise<void>;
   handleDeleteConfirm: () => Promise<void>;
   handlePublish: () => Promise<void>;
   handleSave: () => Promise<void>;

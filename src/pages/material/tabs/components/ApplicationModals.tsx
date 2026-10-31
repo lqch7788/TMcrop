@@ -13,6 +13,8 @@ import { UserSelect } from '@/components/common/settings/UserSelect';
 import { AreaMultiSelectPicker } from '@/components/common/AreaMultiSelectPicker';
 import { useWarehouseMaterialStore, useFarmTaskStore } from '@/stores';
 import type { MaterialItem, MaterialReceivingRecord, SelectedArea } from '@/types/materialReceiving';
+// 2026-10-31：编辑弹窗表单类型改用共享定义，消除内外两份类型的漂移
+import type { EditFormState } from '../types/applicationTab.types';
 import { showAlert } from '@/lib/dialogService';
 
 // 辅助函数：从 plantAreas 数组取/设单条自定义用途（'custom' 类型仅保留 0 或 1 条）
@@ -40,40 +42,10 @@ function setCustomPurpose(plantAreas: SelectedArea[], text: string): SelectedAre
 interface EditModalProps {
   isOpen: boolean;
   record: MaterialReceivingRecord | null;
-  editForm: {
-    date: string;
-    applicant: string;
-    department: string;
-    warehouseLocation: string;
-    /** 2026-08-10：选区域(多选) */
-    plantAreas: SelectedArea[];
-    reviewer: string;
-    status: string;
-    /** 2026-09-26 改进批次四：恢复生产批次号 + 预计日期 + 优先级 */
-    productionBatchCode: string;
-    /** P0-4：关联农事任务 */
-    taskId: string;
-    taskCode: string;
-    expectedDate: string;
-    priority: string;
-    materials: MaterialItem[];
-  };
-  onFormChange: React.Dispatch<React.SetStateAction<{
-    date: string;
-    applicant: string;
-    department: string;
-    warehouseLocation: string;
-    plantAreas: SelectedArea[];
-    reviewer: string;
-    status: string;
-    productionBatchCode: string;
-    /** P0-4：关联农事任务 */
-    taskId: string;
-    taskCode: string;
-    expectedDate: string;
-    priority: string;
-    materials: MaterialItem[];
-  }>>;
+  /** 2026-10-31 修复：改用共享的 EditFormState（此前内联类型多写了 taskId/taskCode，
+   *  但编辑表单初始化/保存链路从不携带这两个字段 → 调用方类型不兼容，且字段实际为 undefined） */
+  editForm: EditFormState;
+  onFormChange: React.Dispatch<React.SetStateAction<EditFormState>>;
   onClose: () => void;
   onAddMaterial: () => void;
   onRemoveMaterial: (index: number) => void;

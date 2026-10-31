@@ -18,8 +18,8 @@ export interface FilterButtonProps {
   children: React.ReactNode;
   /** 自定义类名 */
   className?: string;
-  /** 变体类型 */
-  variant?: 'primary' | 'secondary' | 'gray';
+  /** 变体类型（2026-10-31 新增 warning：与 ui/FilterBar 的橙色重置按钮统一） */
+  variant?: 'primary' | 'secondary' | 'gray' | 'warning';
 }
 
 /**
@@ -33,10 +33,11 @@ export function FilterButton({
   variant = 'gray'
 }: FilterButtonProps) {
   // FilterButton variant 映射到 Button 组件的 variant
-  const buttonVariantMap: Record<string, 'default' | 'blue' | 'secondary'> = {
+  const buttonVariantMap: Record<string, 'default' | 'blue' | 'secondary' | 'warning'> = {
     primary: 'default',
     secondary: 'blue',
-    gray: 'secondary'
+    gray: 'secondary',
+    warning: 'warning',
   };
 
   return (
@@ -106,7 +107,7 @@ export function FilterToolbar({
             {moreExpanded ? '收起' : '更多'}
           </FilterButton>
         )}
-        <FilterButton onClick={onReset} icon={<RotateCcw className="w-4 h-4" />} variant="gray">
+        <FilterButton onClick={onReset} icon={<RotateCcw className="w-4 h-4" />} variant="warning">
           重置
         </FilterButton>
         <FilterButton onClick={onSearch} icon={<Search className="w-4 h-4" />} variant="primary">

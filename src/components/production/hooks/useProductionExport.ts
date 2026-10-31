@@ -10,7 +10,8 @@ import { saveAs } from 'file-saver';
 import { showAlert } from '@/lib/dialogService';
 import { logger } from '@/lib/logger';
 import { todayLocal } from '../../../lib/dateUtils';
-import { batchStatusLabels } from '../constants';
+import { batchStatusLabels, ALL_MODE_LABELS, executionStatusLabels } from '../constants';
+import { PlanTypeLabels } from '../../../types';
 import type { CropBatch } from '../../../types';
 
 interface UseProductionExportParams {
@@ -42,15 +43,30 @@ export function useProductionExport({
   // L-02 + L-03: 用 xlsx 库生成真 Excel；batchStatusLabels 从 constants 复用
   const handleDoExport = useCallback(async () => {
     try {
+      // 2026-10-31 P2 修复：空选拦截（之前 0 选中也能导出空文件）
+      if (selectedRows.length === 0) {
+        await showAlert('请先勾选要导出的生产计划');
+        setShowExportModal(false);
+        setExportMode(false);
+        return;
+      }
+
       const selectedData = batches.filter((b) => selectedRows.includes(b.id));
+      // 2026-10-31 P2 修复：补计划类型/单位/关联订单/执行状态列；移除硬编码"版本号 V1.0"；
+      // 种植模式/执行状态导出中文标签（此前导出原始英文码）
       const headers = [
-        '生产计划批次号', '种植模式', '作物名称', '作物品种', '种植区域', '种植面积',
-        '开始时间', '预计结束时间', '负责人', '目标产量', '发布人', '初次发布时间',
-        '最后修改时间', '当前状态', '版本号', '备注',
+        '生产计划批次号', '计划类型', '种植模式', '作物名称', '作物品种', '种植区域', '种植面积',
+        '开始时间', '预计结束时间', '负责人', '目标产量', '单位', '发布人', '初次发布时间',
+        '最后修改时间', '当前状态', '执行状态', '关联订单', '备注',
       ];
       const exportData = selectedData.map((row) => ({
         '生产计划批次号': row.batchCode,
-        '种植模式': row.plantingMode,
+        '计划类型': PlanTypeLabels[row.planType as keyof typeof PlanTypeLabels] || row.planType || '-',
+        '种植模式': (row.plantingMode || '')
+          .split(',')
+          .map(v => ALL_MODE_LABELS[v.trim()] || v.trim())
+          .filter(Boolean)
+          .join('、') || '-',
         '作物名称': row.cropName,
         '作物品种': row.variety,
         '种植区域': row.greenhouseName,
@@ -59,11 +75,13 @@ export function useProductionExport({
         '预计结束时间': row.expectedHarvestDate,
         '负责人': row.responsiblePerson,
         '目标产量': row.targetYield,
+        '单位': row.unit || '-',
         '发布人': row.publisher || '-',
         '初次发布时间': row.publishDate || '-',
         '最后修改时间': row.lastModifyDate || '-',
         '当前状态': batchStatusLabels[row.batchStatus || 'draft'] || '-',
-        '版本号': 'V1.0',
+        '执行状态': row.executionStatus ? (executionStatusLabels[row.executionStatus] || row.executionStatus) : '-',
+        '关联订单': row.orderCode || '-',
         // CropBatch 的备注字段为 remarks（表单 description 落库到 remarks）
         '备注': row.remarks || '-',
       }));

@@ -22,12 +22,18 @@ import { guardByPermission, PERMISSION_DENIED_CLASS as DENIED } from '@/hooks/us
 
 export default function ProductionPage() {
   // 2026-10-25：按钮级权限改为真实判定（此前硬编码 true，任何人可增删改）
+  // 2026-10-31 P0 修复：权限是登录后异步加载的。若只订阅 hasProcessPermission 的函数引用，
+  //   加载完成不会触发重渲染 → 刷新后按钮永久灰化（直到用户碰任意筛选才恢复）。
+  //   这里额外订阅 isAdmin/authorities 原始状态，作为权限就绪信号。
   const hasProcessPermission = useAuthStore((s) => s.hasProcessPermission);
+  const isAdmin = useAuthStore((s) => s.isAdmin);
+  const authorities = useAuthStore((s) => s.authorities);
+  const permissionsReady = isAdmin || authorities.length > 0;
   const hook = useProductionPage();
 
-  const canCreate = hasProcessPermission('PROC_PLAN', 'create');
-  const canDelete = hasProcessPermission('PROC_PLAN', 'delete');
-  const canExport = hasProcessPermission('PROC_PLAN', 'export');
+  const canCreate = permissionsReady && hasProcessPermission('PROC_PLAN', 'create');
+  const canDelete = permissionsReady && hasProcessPermission('PROC_PLAN', 'delete');
+  const canExport = permissionsReady && hasProcessPermission('PROC_PLAN', 'export');
 
   return (
     <div className="space-y-6">
@@ -66,7 +72,6 @@ export default function ProductionPage() {
         onStatusChange={hook.setStatusFilter}
         onPlanTypeChange={hook.setPlanTypeFilter}
         onReset={hook.resetFilters}
-        onSearch={() => {}}
       />
 
       {/* 生产计划列表 */}
@@ -145,7 +150,6 @@ export default function ProductionPage() {
           onBatchDeleteSelectAll={hook.handleBatchDeleteSelectAll}
           onBatchCodeClick={hook.setSelectedBatch}
           onEdit={hook.handleSingleEdit}
-          onDelete={hook.handleSingleDelete}
           totalCount={hook.filteredBatches.length}
         />
       </div>
@@ -212,6 +216,8 @@ export default function ProductionPage() {
         selectedCount={hook.selectedRows.length}
         onClose={() => hook.setShowDeleteWarning(false)}
         onConfirm={hook.handleDeleteConfirm}
+        // 2026-10-31 P1 修复：删除已发布/已完成计划会破坏生产追溯链，显式提示影响
+        impactHint="已发布/已完成的计划删除后将无法追溯生产历史，请谨慎操作。"
       />
     </div>
   );

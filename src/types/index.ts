@@ -66,7 +66,9 @@ export interface CropBatch {
   // 统一使用 batchStatus，删除原有的 status 字段（2026-06-05）
   // 2026-10-11：补齐后端 crop_batches.batch_status 的实际取值域（productionPlan 路由写入 planning / pending_execution），
   //   避免调用点与这两个值比较时被判为"永不成立"
-  batchStatus: 'draft' | 'pending' | 'planning' | 'pending_execution' | 'approved' | 'in_progress' | 'completed' | 'cancelled' | 'rejected' | 'published';
+  // 2026-10-31：补 'pending_complete'（提交"完成归档审批"时由 useProductionActions 写入，
+  //   此前联合类型缺失，消费点只能绕道 string 常量）
+  batchStatus: 'draft' | 'pending' | 'pending_complete' | 'planning' | 'pending_execution' | 'approved' | 'in_progress' | 'completed' | 'cancelled' | 'rejected' | 'published';
   // 兼容字段（farmData.ts mock 数据使用 — 2026-06-30 tsc 兼容）
   status?: string;
   plantingMode: string;

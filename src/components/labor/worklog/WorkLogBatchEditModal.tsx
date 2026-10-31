@@ -54,13 +54,13 @@ export function WorkLogBatchEditModal({
   const handlePublish = () => {
     onConfirm(editedLogs);
     setEditedLogs({});
-    setSelectedLogCode('');
+    setSelectedLogId('');
     onClose();
   };
 
   const handleClose = () => {
     setEditedLogs({});
-    setSelectedLogCode('');
+    setSelectedLogId('');
     onClose();
   };
 

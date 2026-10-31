@@ -70,11 +70,18 @@ export function useProductionPage() {
   }, [orders.length, fetchOrders]);
 
   useEffect(() => {
-    // H-05: 标签页回到前台时，只对高变更态（in_progress）触发拉取；其它状态本地内存已最新
+    // H-05: 标签页回到前台时，只对高变更态触发拉取
+    // 2026-10-31 P2 修复：原条件 batchStatus==='in_progress' 在本模块无任何写入方（恒 false，刷新永不触发），
+    // 改为：待审批/待完成归档（审批结果会改状态）+ 执行中（execution_status 是真正的执行轨道）
     const handleVisibilityChange = () => {
       if (
         document.visibilityState === 'visible' &&
-        batches.some((b) => b.batchStatus === 'in_progress')
+        batches.some(
+          (b) =>
+            b.batchStatus === 'pending' ||
+            b.batchStatus === 'pending_complete' ||
+            b.executionStatus === 'in_progress'
+        )
       ) {
         fetchPlans();
       }
@@ -133,6 +140,20 @@ export function useProductionPage() {
     }
   }, [showCreateModal, greenhouses, currentUsername]);
 
+  // 2026-10-31 P1 修复：搜索/筛选变化时重置分页——
+  // 之前翻到第 3 页后过滤，列表会显示空白（有数据但 currentPage 越界）
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [
+    statusFilter,
+    planTypeFilter,
+    batchCodeSearch,
+    plantingModeSearch,
+    cropNameSearch,
+    varietySearch,
+    greenhouseSearch,
+  ]);
+
   // ==================== 子 hook 装配 ====================
   const { handleFormChange, validateForm, resetForm, generateBatchCode } = useProductionForm({
     formData,
@@ -162,7 +183,6 @@ export function useProductionPage() {
     handleSaveDraft,
     handleSubmitForApproval,
     handleSingleEdit,
-    handleSingleDelete,
     handleDeleteConfirm,
     handlePublish,
     handleSave,
@@ -173,7 +193,6 @@ export function useProductionPage() {
     selectedRows,
     selectedBatchCode,
     editedBatches,
-    editedBatchCodes,
     greenhouses: greenhouses as { id: string; name: string; status?: string }[],
     currentUserId,
     currentUsername,
@@ -311,7 +330,6 @@ export function useProductionPage() {
     handleSaveDraft,
     handleSubmitForApproval,
     handleSingleEdit,
-    handleSingleDelete,
     handleDeleteConfirm,
     handlePublish,
     handleSave,

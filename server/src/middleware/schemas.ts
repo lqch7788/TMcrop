@@ -217,5 +217,7 @@ export const productionPlanListQuerySchema = z.object({
   plan_type: z.string().optional(),
   keyword: z.string().optional(),
   page: z.coerce.number().int().positive().optional().default(1),
-  limit: z.coerce.number().int().positive().max(200).optional().default(50),
+  // 2026-10-31 P0 修复：去掉 default(50)——前端不传 limit 时返回全量，
+  // 之前默认 50 导致第 51 条起被静默截断（前端客户端分页看不到）
+  limit: z.coerce.number().int().positive().max(100000).optional(),
 });

@@ -1,10 +1,9 @@
-import { Pencil, Edit2, Download } from 'lucide-react';
+import { Edit2, Download } from 'lucide-react';
 import { Button } from '@/components/ui';
 import { Checkbox } from '@/components/ui';
 import { Pagination } from '@/components/ui';
-import { showConfirm } from '@/lib/dialogService';
-import { CropBatch, PlanType, PlanTypeColors, PlanTypeLabels } from '../../types';
-import { batchStatusColors, batchStatusLabels, executionStatusColors, executionStatusLabels, getModesByPlanType, SEED_BREEDING_MODES, SEEDLING_MODES, PLANTING_MODES } from './constants';
+import { CropBatch, PlanTypeColors, PlanTypeLabels } from '../../types';
+import { batchStatusColors, batchStatusLabels, executionStatusColors, executionStatusLabels, ALL_MODE_LABELS } from './constants';
 
 interface ProductionTableProps {
   filteredBatches: CropBatch[];
@@ -22,7 +21,6 @@ interface ProductionTableProps {
   onBatchDeleteSelectAll: () => void;
   onBatchCodeClick: (batch: CropBatch) => void;
   onEdit: (batch: CropBatch) => void;
-  onDelete: (batch: CropBatch) => void;
   totalCount: number;
 }
 
@@ -42,7 +40,6 @@ export function ProductionTable({
   onBatchDeleteSelectAll,
   onBatchCodeClick,
   onEdit,
-  onDelete,
   totalCount,
 }: ProductionTableProps) {
   // H-06: Pagination 由父组件控制分页数据源；这里不再 client slice
@@ -55,16 +52,7 @@ export function ProductionTable({
 
   // 2026-06-10: 列表补"生产模式"列（弹窗里有，列表里漏展示）
   // plantingMode 是 "value1,value2" 字符串。
-  // 2026-06-10 修复：之前按 batch.planType 单独查 modes，planType 不在三个枚举里就 fallback 英文
-  // （旧数据 / 拼写不一致 / 未知 planType 都会命中这条路径）→ 全局 value→label 映射兜底
-  const ALL_MODE_LABELS: Record<string, string> = (() => {
-    const m: Record<string, string> = {};
-    [...SEED_BREEDING_MODES, ...SEEDLING_MODES, ...PLANTING_MODES].forEach(opt => {
-      m[opt.value] = opt.label;
-    });
-    return m;
-  })();
-
+  // 2026-10-31 重构：全局 value→label 映射改为复用 constants.ALL_MODE_LABELS（此前三处各自重复构建）
   const renderPlantingMode = (batch: CropBatch) => {
     const raw = batch.plantingMode;
     if (raw === null || raw === undefined || raw === '') return '-';
@@ -229,12 +217,12 @@ export function ProductionTable({
                       {batch.targetInputCount || 0}株投入 → {batch.targetOutputCount || 0}株产出
                     </span>
                   ) : (
-                    `${batch.targetQuantity || batch.targetYield || 0} ${batch.unit || 'kg'}`
+                    `${batch.targetQuantity || batch.targetYield || 0} ${batch.unit || '千克'}`
                   )}
                 </td>
                 <td className="px-4 py-3 text-sm text-gray-600 whitespace-nowrap">{batch.publisher || '-'}</td>
                 <td className="px-4 py-3 text-sm text-gray-600 whitespace-nowrap">
-                  {/* 发布时间只显示年月日(YYYY-MM-DD);为空时 fallback 到创建时间 */}
+                  {/* 发布时间只显示年月日(YYYY-MM-DD)；为空时显示 '-'（publish_date 由审批联动在通过时写入） */}
                   {(() => {
                     const v = batch.publishDate;
                     if (!v) return '-';

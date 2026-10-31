@@ -89,8 +89,10 @@ export interface PermissionAction {
  * @param actionCode 动作，'create' / 'ACT002' 均可
  */
 export function usePermissionAction(processOid: string, actionCode: string): PermissionAction {
-  const hasProcessPermission = useAuthStore((s) => s.hasProcessPermission);
-  const allowed = hasProcessPermission(processOid, actionCode);
+  // 2026-10-31 修复：选择器必须返回**判定结果**而不是函数引用——
+  // 权限是登录后异步加载的（/authority/my-permissions），订阅函数引用时
+  // 加载完成不会触发重渲染，页面会永久停在"无权限"灰化态（需任意交互才恢复）
+  const allowed = useAuthStore((s) => s.hasProcessPermission(processOid, actionCode));
   const label = ACTION_LABELS[actionCode] || actionCode;
 
   const guard = useCallback(

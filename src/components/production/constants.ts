@@ -61,11 +61,8 @@ export const stageProgress: Record<string, number> = {
   harvest: 100,
 };
 
-// L-08: 负责人列表改为派生自 useUserStore
-// 旧版硬编码武侠人物 fallback 已废弃；当前仍用本地常量兜底，迁移到 Store 由 UI 决定加载时机
-export const RESPONSIBLE_PERSONS: string[] = [
-  '郭靖', '黄蓉', '张无忌', '令狐冲', '萧峰', '段誉', '虚竹', '杨过'
-];
+// L-08 / 2026-10-31 P0 修复：负责人列表不再硬编码武侠人物，
+// 统一从 useUserStore 的活动用户派生（见 CreateBatchModal / BatchEditModal 的 useResponsiblePersons）
 
 // ============================================
 // 各类计划的模式配置
@@ -110,6 +107,18 @@ export const PLANTING_MODES = [
   { value: 'hydroponic', label: '水培' },
   { value: 'substrate', label: '基质栽培' },
 ];
+
+/**
+ * 全局模式 value→label 映射（三类模式合并）
+ * 2026-10-31 提取公共映射：表格/详情弹窗/导出此前各自重复构建，容易出现漏项
+ */
+export const ALL_MODE_LABELS: Record<string, string> = (() => {
+  const m: Record<string, string> = {};
+  [...SEED_BREEDING_MODES, ...SEEDLING_MODES, ...PLANTING_MODES].forEach((opt) => {
+    m[opt.value] = opt.label;
+  });
+  return m;
+})();
 
 /**
  * 根据计划类型获取对应的模式列表

@@ -186,7 +186,7 @@ router.get('/', validateQuery(productionPlanListQuerySchema), (req: Request, res
       plan_type,
       keyword,
       page = 1,
-      limit = 50
+      limit
     } = req.query;
 
     let sql = 'SELECT * FROM production_plans WHERE 1=1';
@@ -225,10 +225,13 @@ router.get('/', validateQuery(productionPlanListQuerySchema), (req: Request, res
     // 获取总数
     const total = execCount(db, countSql, countParams);
 
-    // 添加分页
-    const offset = (Number(page) - 1) * Number(limit);
-    sql += ` LIMIT ? OFFSET ?`;
-    params.push(Number(limit), offset);
+    // 2026-10-31 P0 修复：之前 limit 默认 50 → 第 51 条起被静默截断（前端是客户端分页，
+    // 服务端永远不传 page/limit）。改为：未显式传 limit 时不加 LIMIT 子句，返回全量
+    if (limit !== undefined) {
+      const offset = (Number(page) - 1) * Number(limit);
+      sql += ` LIMIT ? OFFSET ?`;
+      params.push(Number(limit), offset);
+    }
 
     // 获取数据列表
     const items = queryToObjects(db, sql, params);
@@ -239,7 +242,7 @@ router.get('/', validateQuery(productionPlanListQuerySchema), (req: Request, res
     res.json({
       success: true,
       data: camelItems,
-      meta: { total, page: Number(page), limit: Number(limit) }
+      meta: { total, page: Number(page), limit: limit !== undefined ? Number(limit) : total }
     });
   } catch (error) {
     console.error('获取生产计划列表失败:', error);
@@ -303,6 +306,7 @@ router.post('/', (req: Request, res: Response) => {
       batchName,
       planType,
       cropName,
+      cropCode,
       variety,
       greenhouseName,
       greenhouseId,
@@ -358,8 +362,8 @@ router.post('/', (req: Request, res: Response) => {
 
     db.run(`
       INSERT INTO production_plans (
-        id, plan_code, plan_name, plan_type, crop_name, crop_variety,
-        greenhouse_name, area_name, planned_quantity, actual_quantity,
+        id, plan_code, plan_name, plan_type, crop_name, crop_variety, crop_code,
+        greenhouse_name, greenhouse_id, area_name, planned_quantity, actual_quantity,
         planting_date, expected_harvest_date, actual_harvest_date,
         status, priority, remarks, create_by, create_time, update_time,
         responsible_person, unit, publish_date, batch_status,
@@ -367,7 +371,7 @@ router.post('/', (req: Request, res: Response) => {
         supplier_name, seedling_site_name, seed_quantity, target_seedling_count,
         target_input_count, target_output_count, target_expanded_count,
         order_id, order_code, execution_status
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `, [
       finalId,
       code,
@@ -375,7 +379,9 @@ router.post('/', (req: Request, res: Response) => {
       planType || '',
       cropName || '',
       variety || '',
+      cropCode || '',             // 2026-10-31 P0 修复：crop_code 之前从未落库（详情/编辑回显只能靠兜底猜测）
       greenhouseName || '',
+      normalizeCommaString(greenhouseId), // 2026-10-31 修复：greenhouse_id 列此前从未写入
       areaName || '',
       targetQuantity || targetYield || 0,
       0,
@@ -456,15 +462,20 @@ router.put('/:id', (req: Request, res: Response) => {
       planName: 'plan_name',
       planType: 'plan_type',
       cropName: 'crop_name',
+      // 2026-10-31 P0 修复：白名单补齐 cropCode/startDate/greenhouseId ——
+      // 之前批量编辑弹窗改"作物品种""开始时间"被 H-09 过滤静默丢弃（保存成功但数据没变）
+      cropCode: 'crop_code',
       variety: 'crop_variety',
       cropVariety: 'crop_variety',
       greenhouseName: 'greenhouse_name',
+      greenhouseId: 'greenhouse_id',
       areaName: 'area_name',
       plannedQuantity: 'planned_quantity',
       targetQuantity: 'planned_quantity',
       targetYield: 'planned_quantity',
       actualQuantity: 'actual_quantity',
       plantingDate: 'planting_date',
+      startDate: 'planting_date',
       expectedHarvestDate: 'expected_harvest_date',
       actualHarvestDate: 'actual_harvest_date',
       status: 'status',

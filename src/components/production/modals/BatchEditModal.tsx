@@ -8,7 +8,8 @@ import { useState, useEffect, useMemo, useRef } from 'react';
 import { Modal } from '@/components/ui';
 import { CropBatch, PlanType } from '../../../types';
 import type { EditedBatch } from '../hooks/types';
-import { batchStatusColors, batchStatusLabels, RESPONSIBLE_PERSONS, getModesByPlanType } from '../constants';
+import { batchStatusColors, batchStatusLabels, getModesByPlanType } from '../constants';
+import { useResponsiblePersons } from '../hooks/useResponsiblePersons';
 import { Button } from '@/components/ui';
 import { Input } from '@/components/ui';
 import { Label } from '@/components/ui';
@@ -66,6 +67,10 @@ export function BatchEditModal({
   const [greenhouseExpanded, setGreenhouseExpanded] = useState(false);
   // 种植模式展开状态
   const [plantingModeExpanded, setPlantingModeExpanded] = useState(false);
+  // 2026-10-31 P2 修复：提交/保存期间禁用按钮，防止双击重复提交审批
+  const [submitting, setSubmitting] = useState(false);
+  // 2026-10-31 P0 修复：负责人从真实用户派生（不再硬编码武侠人物）
+  const responsiblePersons = useResponsiblePersons();
 
   // 获取当前编辑的批次（在条件返回之前获取）
   // H-08: useMemo 缓存 selectedBatches（O(N×M) → O(N+M)）
@@ -80,6 +85,9 @@ export function BatchEditModal({
     [selectedBatchCode, batches]
   );
   const editedData = selectedBatchCode ? editedBatches[selectedBatchCode] || {} : {};
+  // 2026-10-31 P1 修复：只有草稿可以直接保存；其余状态（已发布/待审批/待归档/已拒绝）
+  // 的修改必须走审批流程（此前 published/pending_complete 点"保存"直接落库绕过审批）
+  const needsApproval = currentBatch?.batchStatus !== 'draft';
 
   // 2026-06-05: 切换行 / 重新打开弹窗时反向查表初始化 selectedCrop
   // 3 重兜底，保证**所有行**都能显示（不挑名字、不依赖 crop_varieties 表是否完整）
@@ -151,7 +159,8 @@ export function BatchEditModal({
     }
     const input = document.createElement('input');
     input.type = 'file';
-    input.accept = '.md,.docx,.txt';
+    // 2026-10-31 P2 修复：移除 .docx —— 计划详情按纯文本读取，docx 二进制读出来是乱码
+    input.accept = '.md,.txt';
     input.onchange = (e) => {
       const file = (e.target as HTMLInputElement).files?.[0];
       if (file) {
@@ -233,8 +242,24 @@ export function BatchEditModal({
             <AlertTriangle className="w-4 h-4" />
             申请作废
           </Button>
-          <Button size="sm" variant="blue" onClick={currentBatch?.batchStatus === 'pending' || currentBatch?.batchStatus === 'rejected' ? onPublish : onSave}>
-            {currentBatch?.batchStatus === 'pending' || currentBatch?.batchStatus === 'rejected' ? '提交' : '保存'}
+          <Button
+            size="sm"
+            variant="blue"
+            disabled={submitting}
+            onClick={async () => {
+              setSubmitting(true);
+              try {
+                if (needsApproval) {
+                  await onPublish();
+                } else {
+                  await onSave();
+                }
+              } finally {
+                setSubmitting(false);
+              }
+            }}
+          >
+            {submitting ? '提交中…' : needsApproval ? '提交' : '保存'}
           </Button>
         </div>
       }
@@ -398,7 +423,7 @@ export function BatchEditModal({
                       <SelectValue placeholder="请选择" />
                     </SelectTrigger>
                     <SelectContent>
-                      {RESPONSIBLE_PERSONS.map(name => (
+                      {responsiblePersons.map(name => (
                         <SelectItem key={name} value={name}>{name}</SelectItem>
                       ))}
                     </SelectContent>
@@ -518,7 +543,7 @@ export function BatchEditModal({
                 </div>
               </div>
 
-              {/* 执行状态切换（仅审批通过后可见） */}
+              {/* 执行状态切换 + 完成归档入口（仅审批通过后可见） */}
               {currentBatch.batchStatus === 'published' && (
                 <div className="bg-emerald-50 rounded-lg p-3 border border-emerald-200">
                   <div className="flex items-center gap-4">
@@ -538,6 +563,21 @@ export function BatchEditModal({
                         </SelectContent>
                       </Select>
                     </div>
+                  </div>
+                  {/* 2026-10-31 P0 补全：完成归档入口 ——
+                      此前 edited.isCompleted 无任何 UI 设置点，导致"完成归档审批"链路不可达；
+                      勾选后提交 → 生成 complete 审批，通过后批次归档为 completed（不可再编辑/删除） */}
+                  <div className="flex items-center gap-2 mt-3 pt-3 border-t border-emerald-200">
+                    <Checkbox
+                      id={`complete-${currentBatch.id}`}
+                      checked={editedData.isCompleted === true}
+                      onCheckedChange={(checked) =>
+                        handleFieldChange('isCompleted' as keyof CropBatch, checked === true)
+                      }
+                    />
+                    <label htmlFor={`complete-${currentBatch.id}`} className="text-sm text-gray-700 cursor-pointer">
+                      标记为已完成（归档，需审批通过；归档后不可编辑/删除）
+                    </label>
                   </div>
                 </div>
               )}
@@ -570,7 +610,7 @@ export function BatchEditModal({
                       上传计划文件
                     </Button>
                   )}
-                  <span className="text-xs text-gray-500">支持 .md, .docx, .txt 格式</span>
+                  <span className="text-xs text-gray-500">支持 .md, .txt 格式</span>
                 </div>
               </div>
             </div>

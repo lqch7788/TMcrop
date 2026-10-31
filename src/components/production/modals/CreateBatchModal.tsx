@@ -2,16 +2,19 @@
  * 新增生产计划批次弹窗
  */
 
-import { Modal, FormField, Input, Select, Textarea } from '@/components/ui/Modal';
+import { Modal, FormField, Input, Textarea } from '@/components/ui/Modal';
 import { Button } from '@/components/ui';
 import { RefreshCw, ChevronDown, ChevronUp, FileText, Send, Upload, Leaf } from 'lucide-react';
-// M-07: 移除未使用的 RadixSelect import（之前定义了但实际未使用）
 import { Checkbox } from '@/components/ui';
+// 2026-10-31 修复：负责人下拉统一使用 Radix Select（与 BatchEditModal 一致），
+// 之前这里用 ui/Modal 的原生 Select，同字段两套组件体系
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui';
 import { CropBatch, Greenhouse, PlanType, PlanTypeLabels, PlanTypeColors } from '../../../types';
 // CropOrder 未在 types/index.ts 重导出，直接从来源模块导入
 import type { CropOrder } from '../../../types/crop';
 import type { ProductionFormData } from '../hooks/types';
-import { RESPONSIBLE_PERSONS, planTypeOptions, getModesByPlanType } from '../constants';
+import { planTypeOptions, getModesByPlanType } from '../constants';
+import { useResponsiblePersons } from '../hooks/useResponsiblePersons';
 import { useState, useEffect, useRef } from 'react';
 import { CropVariety } from '../../../types/cropVariety';
 import CropCodeSelector from '../../farm/common/CropCodeSelector';
@@ -49,7 +52,12 @@ export function CreateBatchModal({
   const [greenhouseExpanded, setGreenhouseExpanded] = useState(false);
   const [plantingModeExpanded, setPlantingModeExpanded] = useState(false);
   const [orderExpanded, setOrderExpanded] = useState(false);
-  const inputClass = "w-full px-3 py-2 border border-gray-500 rounded-lg text-sm focus:outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-200";
+  // 2026-10-31 P2 修复：提交/保存期间禁用按钮，防止双击重复创建计划+审批单
+  const [submitting, setSubmitting] = useState(false);
+  // 2026-10-31 修复：边框颜色统一为 gray-300（此前日期/数字输入框 gray-500 与其余字段不一致）
+  const inputClass = "w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-200";
+  // 2026-10-31 P0 修复：负责人从真实用户派生（不再硬编码武侠人物）
+  const responsiblePersons = useResponsiblePersons();
 
   // 跟踪最近选中的订单 ID；多订单 cropCode 不一致时，以用户最后勾选/取消的订单为准
   const lastSelectedOrderIdRef = useRef<string | null>(null);
@@ -69,6 +77,9 @@ export function CreateBatchModal({
   useEffect(() => {
     if (!isOpen) {
       lastSelectedOrderIdRef.current = null;
+      // 2026-10-31 P2 修复：关闭时清空 selectedCrop ——
+      // 之前重开弹窗时表单已重置但品种路径提示仍显示上次的选择
+      setSelectedCrop(null);
     }
   }, [isOpen]);
 
@@ -142,7 +153,9 @@ export function CreateBatchModal({
     }
     const input = document.createElement('input');
     input.type = 'file';
-    input.accept = '.txt,.md,.docx';
+    // 2026-10-31 P2 修复：移除 .docx —— 计划详情按纯文本读取（readAsText），
+    // docx 二进制读出来是乱码，"支持 .docx"名不副实
+    input.accept = '.txt,.md';
     input.onchange = (e) => {
       const file = (e.target as HTMLInputElement).files?.[0];
       if (file) {
@@ -170,8 +183,20 @@ export function CreateBatchModal({
       showFooter={true}
       footer={
         <div className="flex justify-end gap-3">
-          <Button size="sm" variant="secondary" onClick={onSaveDraft}><FileText className="w-4 h-4" /> 存为草稿</Button>
-          <Button size="sm" variant="default" onClick={onSubmitForApproval}><Send className="w-4 h-4" /> 提交审批</Button>
+          <Button size="sm" variant="blue" disabled={submitting}
+            onClick={async () => {
+              setSubmitting(true);
+              try { await onSaveDraft(); } finally { setSubmitting(false); }
+            }}>
+            <FileText className="w-4 h-4" /> 存为草稿
+          </Button>
+          <Button size="sm" variant="default" disabled={submitting}
+            onClick={async () => {
+              setSubmitting(true);
+              try { await onSubmitForApproval(); } finally { setSubmitting(false); }
+            }}>
+            <Send className="w-4 h-4" /> {submitting ? '提交中…' : '提交审批'}
+          </Button>
         </div>
       }
     >
@@ -188,6 +213,9 @@ export function CreateBatchModal({
                   onClick={() => {
                     onFormChange('planType', option.value);
                     onFormChange('planTypeName', option.label);
+                    // 2026-10-31 P2 修复：切换计划类型时清空已选生产模式——
+                    // 之前种植默认的 open_field 会残留进育苗/育种计划（模式与类型错配可入库）
+                    onFormChange('plantingMode', []);
                   }}
                   className={`
                     px-4 py-2 rounded-lg cursor-pointer border-2 transition-all text-sm font-medium
@@ -412,10 +440,18 @@ export function CreateBatchModal({
           <div>
             <FormField label="负责人" required error={errors.responsiblePerson}>
               <Select
-                value={formData.responsiblePerson}
-                onChange={(e) => onFormChange('responsiblePerson', e.target.value)}
-                options={RESPONSIBLE_PERSONS.map(name => ({ value: name, label: name }))}
-              />
+                value={formData.responsiblePerson || undefined}
+                onValueChange={(v) => onFormChange('responsiblePerson', v)}
+              >
+                <SelectTrigger>
+                  <SelectValue placeholder="请选择负责人" />
+                </SelectTrigger>
+                <SelectContent>
+                  {responsiblePersons.map(name => (
+                    <SelectItem key={name} value={name}>{name}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </FormField>
           </div>
           {/* 2026-06-14: 按计划类型分流 */}
@@ -543,7 +579,7 @@ export function CreateBatchModal({
                 <Upload className="w-4 h-4 mr-1" />
                 导入文件
               </Button>
-              <span className="text-xs text-gray-500">支持 .txt, .md, .docx 格式</span>
+              <span className="text-xs text-gray-500">支持 .txt, .md 格式</span>
               {formData.planDetailFileName && (
                 <span className="text-xs text-emerald-600">{formData.planDetailFileName}</span>
               )}

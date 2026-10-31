@@ -7,6 +7,7 @@
 import { useCallback } from 'react';
 // 审批枚举：Approval.type / status 为字符串枚举，必须用枚举成员
 import { ApprovalStatus, ApprovalType } from '../../../types/approval';
+import type { BusinessLink } from '../../../types/approval';
 import { useApprovalStore } from '../../../stores';
 import { useApproval } from '../../../hooks/useApproval';
 import { USE_API } from '../../../services/apiClient';
@@ -23,7 +24,6 @@ interface UseProductionActionsParams {
   selectedRows: string[];
   selectedBatchCode: string;
   editedBatches: Record<string, EditedBatch>;
-  editedBatchCodes: string[];
   greenhouses: { id: string; name: string }[];
   currentUserId: string;
   currentUsername: string;
@@ -59,7 +59,6 @@ export function useProductionActions({
   selectedRows,
   selectedBatchCode,
   editedBatches,
-  editedBatchCodes,
   greenhouses,
   currentUserId,
   currentUsername,
@@ -81,9 +80,6 @@ export function useProductionActions({
   setEditedBatches,
   setEditedBatchCodes,
 }: UseProductionActionsParams) {
-  // 修复 unused-var 警告
-  void editedBatchCodes;
-
   const { refreshApprovals } = useApproval();
 
   // ==================== 保存草稿 ====================
@@ -109,7 +105,6 @@ export function useProductionActions({
       greenhouseId: greenhouseIds,
       greenhouseName: greenhouseNames,
       areaName: greenhouseNames,
-      areaId: '',
       targetQuantity: parseInt(formData.targetYield) || 0,
       targetYield: parseInt(formData.targetYield) || 0,
       actualYield: 0,
@@ -117,14 +112,13 @@ export function useProductionActions({
       expectedHarvestDate: formData.expectedHarvestDate,
       actualHarvestDate: '',
       // P0-04: 统一只用 batch_status 列；status 列由后端默认 'planning'，前端不再写入
-      stage: 'seedling',
-      stageName: '苗期',
+      // 2026-10-31: 移除 stage/stageName/areaId —— production_plans 无对应列，写库被静默丢弃（死字段）
       priority: 'normal',
       remarks: formData.description || '',
       publisher: formData.publisher || currentUsername,
       createBy: formData.publisher || currentUsername,
       responsiblePerson: formData.responsiblePerson,
-      unit: formData.unit || 'kg',
+      unit: formData.unit || '千克',
       publishDate: '',
       batchStatus: 'draft',
       planDetail: formData.planDetail || '',
@@ -189,7 +183,7 @@ export function useProductionActions({
       publisher: formData.publisher || currentUsername,
       createBy: formData.publisher || currentUsername,
       responsiblePerson: formData.responsiblePerson,
-      unit: formData.unit || 'kg',
+      unit: formData.unit || '千克',
       // 2026-06-12 修复: 提交审批时不该直接写入 'published',应等审批通过再流转
       // 根因: 之前 hard-code 'published' + publishDate,导致新建未审批就显示"已发布"
       publishDate: '',
@@ -213,7 +207,6 @@ export function useProductionActions({
     try {
       if (USE_API) {
         const addResult = await addPlan(apiData as any);
-        await fetchPlans(); // 刷新生产计划列表
 
         const approvalData = {
           id: `AP${Date.now()}`,
@@ -229,8 +222,10 @@ export function useProductionActions({
           priority: 'normal',
           businessLink: {
             type: 'production',
-            requestId: apiData.id,
-            requestCode: apiData.batchCode,
+            // 2026-10-31 P1 修复：requestId 用后端实际返回的 id（后端可能在 id 冲突时重新生成，
+            // 之前用客户端自造 apiData.id 会导致审批联动找不到计划）
+            requestId: addResult.id,
+            requestCode: addResult.batchCode || apiData.batchCode,
             cropName: formData.cropName,
             variety: formData.variety,
             greenhouseName: greenhouseNames || greenhouseIds,
@@ -242,9 +237,23 @@ export function useProductionActions({
             plantingMode: formData.plantingMode.join(','),
           },
         } as const;
-        // C5 修复：审批单走 useApprovalStore.addApproval（已包含 POST + 乐观更新 + 错误处理）
-        await useApprovalStore.getState().addApproval(approvalData);
-        await refreshApprovals();
+
+        try {
+          await fetchPlans(); // 刷新生产计划列表
+          // C5 修复：审批单走 useApprovalStore.addApproval（已包含 POST + 乐观更新 + 错误处理）
+          await useApprovalStore.getState().addApproval(approvalData);
+          await refreshApprovals();
+        } catch (err) {
+          // 2026-10-31 P1 修复：审批单创建失败时补偿删除刚创建的计划，
+          // 避免"pending 状态却无审批单"的卡死数据（之前 addPlan 成功后失败会遗留孤儿计划）
+          logger.error('[ProductionPlan] 提交审批失败，补偿回滚删除已创建计划', err);
+          try {
+            await deletePlan(addResult.id);
+          } catch (rollbackErr) {
+            logger.error('[ProductionPlan] 补偿删除失败，遗留 pending 计划（需人工处理）', rollbackErr);
+          }
+          throw err;
+        }
       }
 
       setShowCreateModal(false);
@@ -253,7 +262,7 @@ export function useProductionActions({
     } catch (error) {
       await showAlert('提交审批失败，请重试');
     }
-  }, [formData, greenhouses, validateForm, addPlan, resetForm, refreshApprovals, fetchPlans, setShowCreateModal, setErrors, currentUserId, currentUsername, currentDepartment]);
+  }, [formData, greenhouses, validateForm, addPlan, deletePlan, resetForm, refreshApprovals, fetchPlans, setShowCreateModal, setErrors, currentUserId, currentUsername, currentDepartment]);
 
   // ==================== 单条编辑 ====================
   const handleSingleEdit = useCallback((batch: CropBatch) => {
@@ -265,19 +274,6 @@ export function useProductionActions({
     setSelectedRows([batch.id]);
     setShowBatchEditModal(true);
   }, [setSelectedBatchCode, setSelectedRows, setShowBatchEditModal]);
-
-  // ==================== 单条删除 ====================
-  const handleSingleDelete = useCallback(async (batch: CropBatch) => {
-    try {
-      if (USE_API) {
-        await deletePlan(batch.id);
-      }
-      await showAlert('删除成功');
-    } catch (error) {
-      logger.error('[ProductionPlan] 删除生产计划失败', error);
-      await showAlert('删除失败，请重试');
-    }
-  }, [deletePlan]);
 
   // ==================== 批量删除确认 ====================
   // M-04: 成功后才清 batchDeleteMode（之前先关弹窗再 await，成功后未再次清理导致 UI 残留）
@@ -347,35 +343,35 @@ export function useProductionActions({
         // 并行执行所有提交任务；任一失败不影响其他
         const results = await Promise.allSettled(
           submitTasks.map(async ({ batch, edited }) => {
-            if (USE_API) {
-              const apiData: Record<string, unknown> = {};
-              if (edited.targetQuantity !== undefined) apiData.targetQuantity = edited.targetQuantity;
-              if (edited.targetYield !== undefined) apiData.targetYield = edited.targetYield;
-              if (edited.targetInputCount !== undefined) apiData.targetInputCount = edited.targetInputCount;
-              if (edited.targetOutputCount !== undefined) apiData.targetOutputCount = edited.targetOutputCount;
-              if (edited.cropName !== undefined) apiData.cropName = edited.cropName;
-              if (edited.cropCode !== undefined) apiData.cropCode = edited.cropCode; // 2026-06-05
-              if (edited.variety !== undefined) apiData.variety = edited.variety;
-              if (edited.greenhouseName !== undefined) apiData.greenhouseName = edited.greenhouseName;
-              if (edited.greenhouseId !== undefined) apiData.greenhouseId = edited.greenhouseId;
-              if (edited.plantingArea !== undefined) apiData.plantingArea = edited.plantingArea;
-              if (edited.plantingAreaUnit !== undefined) apiData.plantingAreaUnit = edited.plantingAreaUnit;
-              if (edited.plantingMode !== undefined) apiData.plantingMode = edited.plantingMode;
-              if (edited.startDate !== undefined) apiData.startDate = edited.startDate;
-              if (edited.expectedHarvestDate !== undefined) apiData.expectedHarvestDate = edited.expectedHarvestDate;
-              if (edited.responsiblePerson !== undefined) apiData.responsiblePerson = edited.responsiblePerson;
-              if (edited.remarks !== undefined) apiData.remarks = edited.remarks;
-              if (edited.planDetail !== undefined) apiData.planDetail = edited.planDetail;
-              if (edited.planDetailFileName !== undefined) apiData.planDetailFileName = edited.planDetailFileName;
-              if (edited.executionStatus !== undefined) apiData.executionStatus = edited.executionStatus;
+            // 2026-10-31 P0 修复：提交时只改 batchStatus，编辑字段**不提前落库**；
+            // 字段值全部携带在审批单 businessLink 中，审批通过后由后端联动应用，
+            // 审批被驳回时字段保持原值（此前"先改数据再审批、驳回不回滚"导致审批形同虚设）
+            const previousStatus = batch.batchStatus;
+            const nextStatus = edited.isCompleted === true ? 'pending_complete' : 'pending';
 
-              apiData.batchStatus = edited.isCompleted === true ? 'pending_complete' : 'pending';
-
-              await updatePlan(batch.id, apiData as any);
+            // 携带字段白名单：仅包含用户实际改过的字段（后端按 key 存在性应用）
+            const fieldKeys = [
+              'cropName', 'cropCode', 'variety', 'greenhouseName', 'greenhouseId',
+              'plantingArea', 'plantingAreaUnit', 'plantingMode', 'startDate',
+              'expectedHarvestDate', 'responsiblePerson', 'targetQuantity', 'targetYield',
+              'targetInputCount', 'targetOutputCount', 'remarks', 'planDetail',
+              'planDetailFileName', 'executionStatus', 'unit',
+            ] as const;
+            const businessLink = {
+              type: 'production',
+              requestId: batch.id,
+              requestCode: batch.batchCode,
+            } as BusinessLink;
+            const linkRecord = businessLink as unknown as Record<string, unknown>;
+            linkRecord.approvalAction = edited.isCompleted === true ? 'complete' : 'edit';
+            // 驳回/撤销时回退到该状态（后端状态机使用）
+            linkRecord.previousStatus = previousStatus;
+            for (const key of fieldKeys) {
+              const v = (edited as Record<string, unknown>)[key];
+              if (v !== undefined) linkRecord[key] = v;
             }
 
             const changeId = `BC${Date.now()}_${batch.id}`;
-            const changeCode = `BG${today.replace(/-/g, '')}${Math.floor(Math.random() * 1000).toString().padStart(3, '0')}`;
 
             const changes: string[] = [];
             if (edited.cropName) changes.push(`作物名称: ${batch.cropName} → ${edited.cropName}`);
@@ -401,26 +397,24 @@ export function useProductionActions({
               applyDate: today,
               status: ApprovalStatus.PENDING,
               priority: 'normal',
-              businessLink: {
-                type: 'production',
-                approvalAction: edited.isCompleted === true ? 'complete' : 'edit',
-                requestId: batch.id,
-                requestCode: batch.batchCode,
-                cropName: edited.cropName || batch.cropName,
-                variety: edited.variety || batch.variety,
-                greenhouseName: edited.greenhouseName || batch.greenhouseName,
-                startDate: edited.startDate || batch.startDate,
-                expectedHarvestDate: edited.expectedHarvestDate || batch.expectedHarvestDate,
-                responsiblePerson: edited.responsiblePerson || batch.responsiblePerson,
-                targetYield: edited.targetYield || batch.targetYield,
-                plantingArea: edited.plantingArea || batch.plantingArea,
-                plantingMode: edited.plantingMode || batch.plantingMode,
-              },
+              businessLink,
             } as const;
 
             if (USE_API) {
-              // C5 修复：审批单走 useApprovalStore.addApproval
-              await useApprovalStore.getState().addApproval(approvalData);
+              // 先置 pending/pending_complete，再创建审批单；
+              // 审批单创建失败时回滚 batchStatus，避免"待审批但无审批单"的卡死数据
+              await updatePlan(batch.id, { batchStatus: nextStatus });
+              try {
+                // C5 修复：审批单走 useApprovalStore.addApproval
+                await useApprovalStore.getState().addApproval(approvalData);
+              } catch (approvalErr) {
+                try {
+                  await updatePlan(batch.id, { batchStatus: previousStatus });
+                } catch (rollbackErr) {
+                  logger.error(`[handlePublish] 审批单创建失败且状态回滚失败: ${batch.batchCode}`, rollbackErr);
+                }
+                throw approvalErr;
+              }
             }
 
             return batch.id;
@@ -508,14 +502,16 @@ export function useProductionActions({
     }
   }, [editedBatches, batches, selectedRows, updatePlan, refreshApprovals, fetchPlans, currentUserId, currentUsername, currentDepartment, setEditedBatches, setEditedBatchCodes, setSelectedRows, setShowBatchEditModal]);
 
-  // ==================== 已发布状态直接保存（不提交审批）====================
+  // ==================== 草稿状态直接保存（不提交审批）====================
   const handleSave = useCallback(async () => {
     if (Object.keys(editedBatches).length === 0) {
       await showAlert('请先编辑至少一个生产计划');
       return;
     }
 
-    const savedBatchCodes: string[] = [];
+    // 2026-10-31 P1 修复：之前存 batchCode 却与 selectedRows(id) 比较，
+    // 导致部分保存时编辑态残留、弹窗不关、可重复保存
+    const savedBatchIds: string[] = [];
 
     try {
       for (const batch of batches) {
@@ -546,7 +542,7 @@ export function useProductionActions({
             // 不改变 batchStatus，只保存编辑内容
             await updatePlan(batch.id, apiData as any);
           }
-          savedBatchCodes.push(batch.batchCode);
+          savedBatchIds.push(batch.id);
         }
       }
 
@@ -558,13 +554,13 @@ export function useProductionActions({
 
     await fetchPlans();
 
-    const remainingSelectedRows = selectedRows.filter((id) => !savedBatchCodes.includes(id));
+    const remainingSelectedRows = selectedRows.filter((id) => !savedBatchIds.includes(id));
     setSelectedRows(remainingSelectedRows);
 
     const remainingEditedBatches: Record<string, EditedBatch> = {};
     const remainingEditedBatchCodes: string[] = [];
     batches.forEach((batch) => {
-      if (savedBatchCodes.includes(batch.id)) {
+      if (savedBatchIds.includes(batch.id)) {
         // 已保存
       } else if (editedBatches[batch.batchCode]) {
         remainingEditedBatches[batch.batchCode] = editedBatches[batch.batchCode];
@@ -574,13 +570,13 @@ export function useProductionActions({
     setEditedBatches(remainingEditedBatches);
     setEditedBatchCodes(remainingEditedBatchCodes);
 
-    if (savedBatchCodes.length === selectedRows.length) {
+    if (savedBatchIds.length === selectedRows.length) {
       setShowBatchEditModal(false);
       setEditedBatches({});
       setEditedBatchCodes([]);
       setSelectedRows([]);
     } else {
-      await showAlert(`已保存 ${savedBatchCodes.length} 项`);
+      await showAlert(`已保存 ${savedBatchIds.length} 项`);
     }
   }, [editedBatches, batches, selectedRows, fetchPlans, updatePlan, setEditedBatches, setEditedBatchCodes, setSelectedRows, setShowBatchEditModal]);
 
@@ -594,22 +590,14 @@ export function useProductionActions({
       return;
     }
 
-    // P0-05: 先确认（避免误点）+ 不再先 updatePlan('pending') 写脏数据
-    const confirmed = await showConfirm(
-      `确认作废生产计划：${currentBatch.batchCode}？\n\n` +
-        `作物：${currentBatch.cropName} ${currentBatch.variety}\n` +
-        `区域：${currentBatch.greenhouseName}\n\n` +
-        `此操作不可逆，请确认！`
-    );
-    if (!confirmed) {
-      return;
-    }
+    // P0-05: 不再先 updatePlan('pending') 写脏数据
+    // 2026-10-31 P1 修复：移除这里的 showConfirm —— 确认动作由 VoidWarningModal 承担，
+    // 之前"作废警告弹窗 + showConfirm"连续两个确认弹窗，体验割裂
 
     const voidedBatchIds: string[] = [];
 
     try {
       const voidId = `BV${Date.now()}_${currentBatch.id}`;
-      const voidCode = `BV${today.replace(/-/g, '')}${Math.floor(Math.random() * 1000).toString().padStart(3, '0')}`;
 
       const approvalData = {
         id: voidId,
@@ -628,6 +616,8 @@ export function useProductionActions({
           approvalAction: 'void',
           requestId: currentBatch.id,
           requestCode: currentBatch.batchCode,
+          // 驳回/撤销作废审批时恢复原状态（后端状态机使用）
+          previousStatus: currentBatch.batchStatus,
           cropName: currentBatch.cropName,
           variety: currentBatch.variety,
           greenhouseName: currentBatch.greenhouseName,
@@ -636,8 +626,6 @@ export function useProductionActions({
           responsiblePerson: currentBatch.responsiblePerson,
         },
       } as const;
-
-      void voidCode; // 业务编码保留
 
       if (USE_API) {
         // P0-05: 移除 updatePlan('pending') 步骤，直接提交审批单
@@ -680,7 +668,6 @@ export function useProductionActions({
     handleSaveDraft,
     handleSubmitForApproval,
     handleSingleEdit,
-    handleSingleDelete,
     handleDeleteConfirm,
     handlePublish,
     handleSave,

@@ -414,3 +414,23 @@ export const getApprovalStatusName = (status: ApprovalStatus | string): string =
   };
   return statusNames[status] || status;
 };
+
+// ============================================================
+// 生产计划审批单摘要（2026-10-31 从 services/productionPlanService.ts 迁移，
+// 该旧 service 已删除——此前 BatchDetailModal 仅为两个类型引用整个文件；
+// ApprovalRecord 本文件上方已有定义，直接复用）
+// ============================================================
+
+/**
+ * 生产计划关联的审批单摘要
+ */
+export interface ProductionPlanApproval {
+  id: string;
+  code: string;
+  title: string;
+  status: string;
+  currentStep: number;
+  totalSteps: number;
+  records: ApprovalRecord[];
+  createdAt: string;
+}

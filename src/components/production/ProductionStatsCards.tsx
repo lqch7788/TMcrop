@@ -21,15 +21,15 @@ export function ProductionStatsCards({ batches }: ProductionStatsCardsProps) {
     },
     {
       label: '执行中',
-      // P0-06: 单值匹配 in_progress（排除 published），更准确反映"在执行"状态
-      value: batches.filter(b => b.batchStatus === 'in_progress').length,
+      // 2026-10-31 P2 修复：改为统计 execution_status（真正的执行轨道）——
+      // 此前统计 batchStatus==='in_progress'，该值在生产计划流程中无任何写入方，恒为 0
+      value: batches.filter(b => b.executionStatus === 'in_progress').length,
       color: 'bg-emerald-500',
       icon: PlayCircle,
     },
     {
-      // P1 修复：聚合"已提交审批"的所有状态（之前只统计 published，但 handleSubmitForApproval
-      // 实际写 pending/pending_complete/approved，published 永远为 0）
-      label: '已审批',
+      // 聚合"已提交审批/已发布"的批次（此前标签叫"已审批"但实际包含 pending 等未通过状态，语义错位）
+      label: '已提交审批',
       value: batches.filter(b =>
         b.batchStatus === 'pending' ||
         b.batchStatus === PENDING_COMPLETE_STATUS ||

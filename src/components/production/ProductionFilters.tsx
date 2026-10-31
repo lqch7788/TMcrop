@@ -1,4 +1,4 @@
-import { Search, RotateCcw } from 'lucide-react';
+import { RotateCcw } from 'lucide-react';
 import { batchStatusLabels, PlanTypeLabels } from './constants';
 import { PlanType } from '../../types';
 import { Button } from '@/components/ui';
@@ -22,7 +22,6 @@ interface ProductionFiltersProps {
   onStatusChange: (value: string) => void;
   onPlanTypeChange: (value: string) => void;
   onReset: () => void;
-  onSearch: () => void;
 }
 
 export function ProductionFilters({
@@ -41,7 +40,6 @@ export function ProductionFilters({
   onStatusChange,
   onPlanTypeChange,
   onReset,
-  onSearch,
 }: ProductionFiltersProps) {
   return (
     <div className="bg-[#F2F6FA] rounded-xl p-4 shadow-sm border border-gray-100">
@@ -121,15 +119,12 @@ export function ProductionFilters({
             </SelectContent>
           </Select>
         </div>
-        {/* 操作按钮 */}
+        {/* 操作按钮 —— 移除"搜索"按钮（输入即实时过滤，按钮为空实现有误导性）；
+            重置统一为橙色（与全站筛选栏的重置按钮保持同一视觉语言） */}
         <div className="flex gap-2 ml-2">
           <Button size="sm" variant="warning" onClick={onReset}>
             <RotateCcw className="w-4 h-4" />
             重置
-          </Button>
-          <Button size="sm" variant="default" onClick={onSearch}>
-            <Search className="w-4 h-4" />
-            搜索
           </Button>
         </div>
       </div>
