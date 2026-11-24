@@ -8,7 +8,9 @@ const isProd = process.env.BUILD_MODE === 'prod'
 export default defineConfig({
   base: './',
   server: {
-    port: 5188,
+    // 端口取 15188：Windows 动态端口段为 1024-15000，落在其中的端口会被
+    // Hyper-V/WSL 动态保留（原 5188 曾被划入 5141-5240 排除区间 → 绑定 EACCES）
+    port: 15188,
     strictPort: false,
     // 自动打开浏览器
     open: true,
