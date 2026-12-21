@@ -1,0 +1,49 @@
+# 智慧种植管理系统 V1.1 —— 云端 compose 项目（项目名 v11）
+#
+# 隔离原则（与服务器上 strawberry 项目共存的关键）：
+#   - 项目名 v11：与 strawberry 的 deploy 项目在 docker 里完全独立，
+#     容器/网络/卷互不干扰，docker compose 各自只管自己的
+#   - 只含 v11-api 一个服务：V1.1 的 Express 已内置静态托管 + SPA 兜底，
+#     前端产物与后端同容器，nginx 只需一条 proxy_pass
+#   - 不含 mysql：V1.1 数据库是 SQLite 文件（sql.js），与现有 mysql 容器无关
+#   - 加入现有 deploy_default 外部网络，让 nginx 能按服务名解析到本服务；
+#     服务名用 v11-api 而不是 api，避免与 deploy 项目的 api 在同一 DNS 域撞名
+name: v11
+
+services:
+  v11-api:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    image: yuanxingtu-v11-api:latest
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      TZ: Asia/Shanghai
+      # 后端端口在 server/src/index.ts 硬编码 3001，不读 PORT 环境变量
+      FRONTEND_DIST: /app/dist
+      DEMO_MODE: 'true'
+      JWT_SECRET: ${JWT_SECRET:?必须在 .env 中设置}
+      JWT_EXPIRES_IN: 24h
+      CORS_ALLOWED_ORIGINS: https://v11.sqxzm.cn
+      LOG_LEVEL: info
+      DB_LOG_VERBOSE: 'false'
+    expose:
+      - '3001'
+    volumes:
+      # SQLite 运行时库：bind mount 到宿主目录，备份/查看直接看这里
+      - ../server/data:/app/server/data
+    networks:
+      - default
+      - deploy_default
+    logging:
+      driver: json-file
+      options:
+        max-size: '20m'
+        max-file: '5'
+
+networks:
+  # 复用现有 strawberry 项目的网络，让 nginx 能 proxy_pass http://v11-api:3001
+  deploy_default:
+    external: true
+    name: deploy_default
