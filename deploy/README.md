@@ -52,7 +52,8 @@ git push prod <当前分支>              # 推送到云端 → 自动部署
 | 内容 | 路径 |
 |---|---|
 | 裸仓库（push 目标） | `/srv/yuanxingtu.git` |
-| 部署日志 | `/srv/yuanxingtu-deploy.log` |
+| 部署日志 | `/opt/yuanxingtu/deploy/deploy.log` |
+| 自愈守护日志 | `/opt/yuanxingtu/deploy/watchdog.log` |
 | 工作目录（代码检出） | `/opt/yuanxingtu` |
 | 运行时库 | `/opt/yuanxingtu/server/data/yuanxingtu.db` |
 | 运行时库备份（保留 7 份） | `/opt/yuanxingtu/server/data/.bak/` |
@@ -68,7 +69,10 @@ curl https://v11.sqxzm.cn/api/health
 docker logs -f v11-v11-api-1
 
 # 部署日志
-tail -50 /srv/yuanxingtu-deploy.log
+tail -50 /opt/yuanxingtu/deploy/deploy.log
+
+# 自愈守护日志
+tail -20 /opt/yuanxingtu/deploy/watchdog.log
 
 # 手工触发一次部署（不推送也能用）
 /opt/yuanxingtu/deploy/deploy-v11.sh <commit-sha>
@@ -86,3 +90,16 @@ tail -50 /srv/yuanxingtu-deploy.log
    服务器上单独维护，密钥固定 → 后端重启后旧 token 仍然有效。
 5. **AI-09 病虫害图像识别在云端不可用**：模型文件 0 字节（从未训练），
    且 onnxruntime-node 的原生二进制在境内下载不到。其它 AI 功能正常。
+6. **小程序发版会冲掉 v11 的 nginx 块（已用自愈守护兜底）**：
+   v11 的 80/443 server 块是追加在 `/opt/strawberry/deploy/nginx.conf` 模板里的。
+   但 strawberry 每次 `git push` 部署都会 `git checkout -f master` 还原该模板
+   （git 跟踪的文件），并 `docker compose up -d --force-recreate nginx` 重建容器
+   → 容器内渲染结果一并丢失。2026-12-21 16:49 实测发生过一次。
+   兜底：systemd timer `yuanxingtu-v11-nginx-watchdog.timer` 每 15 秒检查一次
+   （脚本 `deploy/nginx-v11-watchdog.sh`），发现模板/渲染结果缺 v11 块就重新追加
+   + 渲染 + `nginx -s reload`（不重启容器）。
+   安装命令（服务器上）：
+   ```bash
+   sudo install -m 644 deploy/systemd/*.service deploy/systemd/*.timer /etc/systemd/system/
+   sudo systemctl daemon-reload && sudo systemctl enable --now yuanxingtu-v11-nginx-watchdog.timer
+   ```

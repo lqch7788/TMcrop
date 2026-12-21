@@ -1,0 +1,7 @@
+[Unit]
+Description=V1.1 nginx vhost self-heal watchdog (v11.sqxzm.cn)
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/yuanxingtu/deploy/nginx-v11-watchdog.sh

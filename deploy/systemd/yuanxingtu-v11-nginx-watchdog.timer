@@ -1,0 +1,10 @@
+[Unit]
+Description=Run V1.1 nginx watchdog every 15s
+
+[Timer]
+OnBootSec=20s
+OnUnitActiveSec=15s
+Unit=yuanxingtu-v11-nginx-watchdog.service
+
+[Install]
+WantedBy=timers.target

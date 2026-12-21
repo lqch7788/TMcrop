@@ -18,7 +18,9 @@ set -eu
 
 WORKTREE=/opt/yuanxingtu
 export GIT_DIR=/srv/yuanxingtu.git
-LOG=/srv/yuanxingtu-deploy.log
+# 日志放在 /opt/yuanxingtu/deploy/（ubuntu 可写）；/srv 是 root 属主，
+# 钩子以 ubuntu 身份跑 → 写 /srv 会静默失败（2026-12-21 实测踩过）
+LOG=/opt/yuanxingtu/deploy/deploy.log
 REF=${1:-master}
 
 exec > >(tee -a "$LOG") 2>&1
